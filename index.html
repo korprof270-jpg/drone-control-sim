@@ -1385,6 +1385,15 @@ const EVENTS = {
     opts:[['신규 접근 · 출발 보류, 접근기 복행 · 대기',2],['항법이 흔들리는 기체만 전환',1],['평소처럼 운영한다',0]],
     why:'항법 신호가 불안정하면 정밀 접근을 할 수 없습니다. 신규 접근 · 출발을 보류합니다.', start(){ G.flags.gps = 18; }, apply(){ goAroundAll(); } }
 };
+function canVacate(a){ return a.st === 'lineup' && (G.m.stands.some(availStand) || !G.ac.some(b => b.st==='apron' || b.st==='deboard')); }
+function vacateFato(a){
+  clearReq(a); const FP = W.FATOS[a.fato || 'F1']; const st = (a.stand && availStand(a.stand)) ? a.stand : G.m.stands.find(availStand);
+  if (st){ a.stand = st; G.stands[st] = a.id; a.st = 'taxi_in'; const sp = W.STAND[st];
+    log(`관제 → ${a.cs}: FATO ${fNum(a.fato)} 비우기, 스탠드 ${st}로 복귀 대기`, 'me'); SFX.play('taxi');
+    tween(a, [FP, [W.TAXIX, ROOF+2, FP[2]], [W.TAXIX, ROOF+2, sp[2]], sp], 3.2, () => { a.st = 'ready'; setReq(a, 'taxi'); log(`${a.cs}: 스탠드 ${st}, 출발 재준비 완료`); }); }
+  else { a.st = 'apron'; log(`관제 → ${a.cs}: FATO ${fNum(a.fato)} 비우기, 임시 주기장 이동 (출발 취소)`, 'me'); SFX.play('taxi');
+    tween(a, [FP, [W.APRON[0], ROOF+2, FP[2]], W.APRON], 3, () => { a.st = 'deboard'; a.turn = 8; }); }
+}
 function returnToStand(a){
   a.fault = false; a.req = null;
   const st = (a.stand && !G.stands[a.stand] && availStand(a.stand)) ? a.stand : G.m.stands.find(availStand);
@@ -1513,7 +1522,7 @@ function goAround(a, quiet){
   if (!quiet) log(`${a.cs}: 복행, ${a.hold} 대기`);
 }
 function goAroundAll(filter){ G.ac.filter(a => a.st==='approach' && !a.nordo && (!filter || filter(a))).forEach(a => goAround(a)); }
-function startApproach(a, f){ clearReq(a); a.fato = f || 'F1'; a.st='approach'; const P = W.FATOS[a.fato]; tween(a, [a.pos, W.FINALS[a.fato], [-100,58,P[2]], P], 6.5, () => touchdown(a)); }
+function startApproach(a, f){ clearReq(a); a.emgQ = null; a.fato = f || 'F1'; a.st='approach'; const P = W.FATOS[a.fato]; tween(a, [a.pos, W.FINALS[a.fato], [-100,58,P[2]], P], 6.5, () => touchdown(a)); }
 function touchdown(a){
   if (fatoReserved(a.fato, a)){ violation(a.nordo ? 'nordo' : 'occ_land', a, a.nordo ? 200 : 150); goAround(a); return; }
   if (fatoClosed(a.fato)){ violation('hazard_touch', a, 100); goAround(a); return; }
@@ -1532,7 +1541,7 @@ function check(a, k){
   if (a.nordo && (k.startsWith('land') || k==='hold' || k==='divert')) return ['nordo_cmd', 0, '응답 없음'];
   if (k.startsWith('land')){
     const fid = keyFato(k);
-    if (fatoReserved(fid, a)) return ['occ_land',150,'FATO '+fNum(fid)+' 점유'];
+    if (fatoReserved(fid, a)) return (a.emg || a.med) ? ['emg_wait',0,'FATO '+fNum(fid)+' 점유 · 비면 즉시 착륙'] : ['occ_land',150,'FATO '+fNum(fid)+' 점유'];
     const hz = hazardNow(fid); if (hz) return ['hazard',100,hz];
     if (G.sectorBusy) return ['sector',100,'통과 교통'];
     if (!a.emg && !a.med && emgWaiting(a)) return ['emg_first',100,'비상기 우선'];
@@ -1550,7 +1559,7 @@ function check(a, k){
     if (G.ac.some(b => b.st==='approach' && b.fato===a.fato)) return ['dep_vs_arr',150,'접근기 있음'];
     const hz = hazardNow(a.fato); if (hz) return ['hazard',100,hz];
     if (G.sectorBusy) return ['sector',100,'통과 교통'];
-    if (emgWaiting(a)) return ['emg_first',100,'비상기 우선'];
+    if (emgWaiting(a) && canVacate(a)) return ['emg_first',100,'비상기 우선 · FATO 비우기'];
     if (G.flags.sys>0) return ['sys_dep',50,'시스템 장애'];
     if (a.fault) return ['hazard',100,'기체 이상'];
     return null;
@@ -1563,13 +1572,17 @@ function doCmd(a, k){
   if (a.nordo && (k.startsWith('land') || k==='hold' || k==='divert')){ log(`${a.cs}: (응답 없음)`, 'sys'); return; }
   const c = check(a, k);
   if (c && c[1] > 0){ violation(c[0], a, c[1]); refreshUI(true); return; }
+  if (k.startsWith('land') && a.st==='holding' && c && c[0]==='emg_wait'){ const fid = keyFato(k); a.emgQ = fid;
+    log(`관제 → ${a.cs}: FATO ${fNum(fid)} 비는 즉시 착륙 허가, 최우선 대기`, 'me'); SFX.play('clear');
+    flashToast('비상기 착륙 예약', `FATO ${fNum(fid)}가 비면 바로 접근합니다. 점유 기체를 비우세요.`, false); refreshUI(true); return; }
+  if (k==='vacate' && a.st==='lineup' && canVacate(a)){ vacateFato(a); refreshUI(true); return; }
   if (k.startsWith('land') && a.st==='holding'){ const fid = keyFato(k); log(`관제 → ${a.cs}: FATO ${fNum(fid)} 착륙 허가`, 'me'); SFX.play('clear'); startApproach(a, fid); }
   else if (k==='hold' && a.st==='approach'){ log(`관제 → ${a.cs}: 복행, ${a.hold} 대기`, 'me'); SFX.play('hold'); goAround(a, true); }
   else if (k==='divert' && ['holding','approach','inbound'].includes(a.st)){
     clearReq(a); const ok = a.emg || a.bat < 24 || G.flags.closed>0 || G.flags.inspect>0 || G.flags.gust>0 || G.flags.drone>0 || G.flags.fod; G.stats.div++;
     if (ok){ addScore(10); log(`관제 → ${a.cs}: 대체 버티포트로 전환 (적절) +10`, 'me'); }
     else { addScore(-30); G.incidents.push({ t:fmt(G.len-G.t), title:a.cs+' · '+LESSON.divert[0], lesson:LESSON.divert[1], pts:-30 }); log(`관제 → ${a.cs}: 대체 버티포트로 전환 (불필요) −30`, 'bad'); }
-    SFX.play('divert'); a.st='divert'; a.emg=false; a.req=null;
+    SFX.play('divert'); a.st='divert'; a.emg=false; a.req=null; a.emgQ=null;
     const dest = PORTS.find(p => p.name!==a.from) || PORTS[0];
     const pts = [a.pos, [a.pos[0]-80, CRUISE, a.pos[2]], [dest.pos[0], CRUISE, dest.pos[2]]];
     tween(a, pts, pathLen(pts)/70, () => removeAc(a));
@@ -1689,6 +1702,7 @@ function update(dt){
   G.ac.slice().forEach(a => {
     if (a.tw) stepTween(a, dt);
     if (a.st==='holding'){ a.ang += dt*0.9; const c = W.HOLD[a.hold]; const nx = c[0] + Math.cos(a.ang)*W.HR, nz = c[2] + Math.sin(a.ang)*W.HR; a.heading = Math.atan2(nx-a.pos[0], nz-a.pos[2]); a.pos = [nx, c[1], nz];
+      if (a.emgQ && !a.tw){ const q = a.emgQ; if (!fatoReserved(q, a) && !hazardNow(q) && !G.sectorBusy){ log(`${a.cs}: FATO ${fNum(q)} 비었음, 비상 최종접근 시작`, 'good'); SFX.play('clear'); startApproach(a, q); } }
       if (a.nordo){ a.nordoT -= dt; if (a.nordoT <= 0){ log(`${a.cs}: (두절) 사전 절차대로 최종접근 시작`, 'sys'); startApproach(a, 'F1'); } } }
     if (a.st==='stuck'){ a.stuckT -= dt; if (a.stuckT <= 0){ log(`${a.cs}: 견인 완료, FATO ${fNum(a.fato)} 사용 재개`, 'sys'); if (G.flags.stuck === a.id) G.flags.stuck = null; removeAc(a); return; } }
     if (a.fault && a.st === 'lineup'){ a.faultT -= dt; if (a.faultT <= 0) returnToStand(a); }
@@ -1816,14 +1830,15 @@ const ST_TXT = { stuck:'고장 · 견인 대기', inbound:'진입 중', holding:
 const REQ_TXT = { land:'착륙 요청', stand:'스탠드 요청', taxi:'지상이동 요청', takeoff:'이륙 요청' };
 function kindTag(a){ if (a.emg) return '<span class="tag emg">비상</span>'; if (a.med) return '<span class="tag emg">응급환자</span>'; if (a.st === 'stuck') return '<span class="tag emg">고장</span>'; if (a.nordo) return '<span class="tag nordo">두절</span>'; return a.kind==='dep' ? '<span class="tag dep">출발</span>' : '<span class="tag arr">도착</span>'; }
 function actionsFor(a){
-  const L = [], add = (k, label, cls) => { const c = (k.startsWith('land')||k.startsWith('taxi')||k==='takeoff') ? check(a, k) : null; L.push({ k, label, cls, warn: c && G.assist ? c[2] : '' }); };
+  const L = [], add = (k, label, cls) => { const c = (k.startsWith('land')||k.startsWith('taxi')||k==='takeoff') ? check(a, k) : null; L.push({ k, label, cls, warn: c && (G.assist || c[0]==='emg_wait') ? c[2] : '' }); };
   if (a.nordo) return L;
+  if (a.st==='holding' && a.emgQ) L.push({ k:'-', label:`착륙 예약됨 · FATO ${fNum(a.emgQ)} 비면 자동 접근`, cls:'stop', warn:'' });
   if (a.st==='holding'){ if (multiF()) G.m.fatos.forEach(fid => add('land'+fid, 'FATO '+fNum(fid)+' 착륙', 'go')); else add('land','착륙 허가','go'); add('divert','전환','away'); }
   else if (a.st==='inbound'){ add('divert','전환','away'); }
   else if (a.st==='approach'){ add('hold','복행 · 대기','stop'); }
   else if (a.st==='landed'){ const fs = G.m.stands.filter(availStand); fs.forEach(s => add('stand'+s, '스탠드 '+s, 'go')); if (!fs.length) add('apron','임시 주기장','stop'); }
   else if (a.st==='ready'){ if (multiF()) G.m.fatos.forEach(fid => add('taxi'+fid, 'FATO '+fNum(fid)+'로 이동', 'go')); else add('taxi','지상이동','go'); }
-  else if (a.st==='lineup'){ add('takeoff','이륙 허가','go'); }
+  else if (a.st==='lineup'){ add('takeoff','이륙 허가','go'); if (canVacate(a)) L.push({ k:'vacate', label:'FATO 비우기', cls: emgWaiting(a) ? 'go' : 'stop', warn:'' }); }
   return L;
 }
 const btnHTML = (a, x) => `<button class="ab ${x.warn ? 'warn' : x.cls}" data-id="${a.id}" data-k="${x.k}">${x.warn ? '⚠ ' : ''}${x.label}${x.warn ? `<small>${esc(x.warn)}</small>` : ''}</button>`;
