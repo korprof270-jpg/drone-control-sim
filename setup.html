@@ -92,36 +92,55 @@ function doGet() {
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-// 예전 탭(모든 미션이 섞인 기록)에서 테스트 단계 기록만 새 형식 · 한국 시간으로 옮깁니다. 한 번만 실행됩니다.
+// 예전 형식(모든 미션이 섞인 13칸 기록)을 정리합니다. 여러 번 실행해도 안전합니다.
+//  - &quot;테스트 기록&quot; 탭에 잘못 들어간 예전 형식 줄: 테스트 단계만 새 형식으로 바꾸고 나머지는 지웁니다.
+//  - 다른 탭(예전 기록 탭)의 테스트 단계 기록: 처음 한 번만 새 형식 · 한국 시간으로 옮깁니다(예전 탭은 그대로 둠).
+function oldRow_(r) {
+  return [
+    r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, &#x27;yyyy-MM-dd HH:mm:ss&#x27;) : String(r[0]),
+    String(r[1]), r[4] === &#x27;성공&#x27; ? &#x27;통과&#x27; : &#x27;미통과&#x27;, mmss_(num_(r[8], 600)),
+    num_(r[7], 99), &#x27;(이전 기록 · 내역 없음)&#x27;, String(r[11]), String(r[12])
+  ];
+}
 function migrateOld_() {
   const props = PropertiesService.getScriptProperties();
-  if (props.getProperty(&#x27;migrated_v2&#x27;)) return 0;
   const ss = SpreadsheetApp.openById(SHEET_ID);
   const sh = sheet_();
   sh.getRange(&#x27;A:A&#x27;).setNumberFormat(&#x27;@&#x27;);
-  let moved = 0;
-  ss.getSheets().forEach(old =&gt; {
-    if (old.getName() === SHEET_NAME || old.getLastRow() &lt; 2) return;
-    const v = old.getDataRange().getValues();
-    if (String(v[0][2]) !== &#x27;미션&#x27; || String(v[0][8]).indexOf(&#x27;소요&#x27;) &lt; 0) return;
-    const rows = v.slice(1)
-      .filter(r =&gt; Number(r[2]) === 16 &amp;&amp; !/연결 확인용/.test(String(r[12])))
-      .map(r =&gt; [
-        r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, &#x27;yyyy-MM-dd HH:mm:ss&#x27;) : String(r[0]),
-        String(r[1]), r[4] === &#x27;성공&#x27; ? &#x27;통과&#x27; : &#x27;미통과&#x27;, mmss_(num_(r[8], 600)),
-        num_(r[7], 99), &#x27;(이전 기록 · 내역 없음)&#x27;, String(r[11]), String(r[12])
-      ]);
-    if (rows.length) { sh.getRange(sh.getLastRow() + 1, 1, rows.length, HEADER.length).setValues(rows); moved += rows.length; }
-  });
+  let moved = 0, removed = 0;
+  // 1) 이 탭 안에 섞인 예전 형식 줄 정리
+  if (sh.getLastRow() &gt; 1) {
+    const cur = sh.getRange(1, 1, sh.getLastRow(), Math.max(sh.getLastColumn(), 13)).getValues();
+    const keep = [cur[0].slice(0, HEADER.length)];
+    cur.slice(1).forEach(r =&gt; {
+      if (r[2] === &#x27;통과&#x27; || r[2] === &#x27;미통과&#x27;) { keep.push(r.slice(0, HEADER.length)); return; }
+      removed++;
+      if (Number(r[2]) === 16 &amp;&amp; !/연결 확인용/.test(String(r[12]))) { keep.push(oldRow_(r)); moved++; }
+    });
+    if (removed) {
+      sh.getRange(1, 1, cur.length, cur[0].length).clearContent();
+      sh.getRange(1, 1, keep.length, HEADER.length).setValues(keep);
+    }
+  }
+  // 2) 예전 탭에서 테스트 단계 기록 옮기기 (처음 한 번)
+  if (!props.getProperty(&#x27;migrated_v2&#x27;)) {
+    ss.getSheets().forEach(old =&gt; {
+      if (old.getName() === SHEET_NAME || old.getLastRow() &lt; 2) return;
+      const v = old.getDataRange().getValues();
+      if (String(v[0][2]) !== &#x27;미션&#x27; || String(v[0][8]).indexOf(&#x27;소요&#x27;) &lt; 0) return;
+      const rows = v.slice(1).filter(r =&gt; Number(r[2]) === 16 &amp;&amp; !/연결 확인용/.test(String(r[12]))).map(oldRow_);
+      if (rows.length) { sh.getRange(sh.getLastRow() + 1, 1, rows.length, HEADER.length).setValues(rows); moved += rows.length; }
+    });
+    props.setProperty(&#x27;migrated_v2&#x27;, &#x27;1&#x27;);
+  }
   if (sh.getLastRow() &gt; 2) sh.getRange(2, 1, sh.getLastRow() - 1, HEADER.length).sort({ column: 1, ascending: true });
-  props.setProperty(&#x27;migrated_v2&#x27;, &#x27;1&#x27;);
-  return moved;
+  return moved + &#x27;건 옮김 · 잘못 들어간 예전 형식 &#x27; + removed + &#x27;줄 정리&#x27;;
 }
 
 // 붙여 넣은 뒤 한 번 실행: 권한 승인 · 시간대(한국) 설정 · 예전 테스트 기록 옮기기
 function testConnection() {
   const moved = migrateOld_();
-  Logger.log(&#x27;연결된 시트: &#x27; + SpreadsheetApp.openById(SHEET_ID).getName() + &#x27; / &#x27; + SHEET_NAME + &#x27; 행 수: &#x27; + sheet_().getLastRow() + &#x27; / 옮긴 예전 기록: &#x27; + moved + &#x27;건 / 지금(한국): &#x27; + now_());
+  Logger.log(&#x27;연결된 시트: &#x27; + SpreadsheetApp.openById(SHEET_ID).getName() + &#x27; / &#x27; + SHEET_NAME + &#x27; 행 수: &#x27; + sheet_().getLastRow() + &#x27; / &#x27; + moved + &#x27; / 지금(한국): &#x27; + now_());
 }
 </pre></div></section>
   <section class="step"><span class="n">3</span><div><h2>권한 승인</h2><ol><li>위쪽 함수 선택 칸에서 <code>testConnection</code>을 고르고 <b>실행</b>을 누릅니다.</li><li>권한 검토 창이 뜨면 계정을 고르고 <b>고급 → (안전하지 않음)으로 이동 → 허용</b>을 누릅니다. 내가 만든 스크립트라 나오는 정상 안내입니다.</li><li>아래 실행 로그에 「연결된 시트: 드론 관제 미션 기록」이 보이면 성공입니다.</li></ol></div></section>

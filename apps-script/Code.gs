@@ -56,34 +56,53 @@ function doGet() {
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-// 예전 탭(모든 미션이 섞인 기록)에서 테스트 단계 기록만 새 형식 · 한국 시간으로 옮깁니다. 한 번만 실행됩니다.
+// 예전 형식(모든 미션이 섞인 13칸 기록)을 정리합니다. 여러 번 실행해도 안전합니다.
+//  - "테스트 기록" 탭에 잘못 들어간 예전 형식 줄: 테스트 단계만 새 형식으로 바꾸고 나머지는 지웁니다.
+//  - 다른 탭(예전 기록 탭)의 테스트 단계 기록: 처음 한 번만 새 형식 · 한국 시간으로 옮깁니다(예전 탭은 그대로 둠).
+function oldRow_(r) {
+  return [
+    r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM-dd HH:mm:ss') : String(r[0]),
+    String(r[1]), r[4] === '성공' ? '통과' : '미통과', mmss_(num_(r[8], 600)),
+    num_(r[7], 99), '(이전 기록 · 내역 없음)', String(r[11]), String(r[12])
+  ];
+}
 function migrateOld_() {
   const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('migrated_v2')) return 0;
   const ss = SpreadsheetApp.openById(SHEET_ID);
   const sh = sheet_();
   sh.getRange('A:A').setNumberFormat('@');
-  let moved = 0;
-  ss.getSheets().forEach(old => {
-    if (old.getName() === SHEET_NAME || old.getLastRow() < 2) return;
-    const v = old.getDataRange().getValues();
-    if (String(v[0][2]) !== '미션' || String(v[0][8]).indexOf('소요') < 0) return;
-    const rows = v.slice(1)
-      .filter(r => Number(r[2]) === 16 && !/연결 확인용/.test(String(r[12])))
-      .map(r => [
-        r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM-dd HH:mm:ss') : String(r[0]),
-        String(r[1]), r[4] === '성공' ? '통과' : '미통과', mmss_(num_(r[8], 600)),
-        num_(r[7], 99), '(이전 기록 · 내역 없음)', String(r[11]), String(r[12])
-      ]);
-    if (rows.length) { sh.getRange(sh.getLastRow() + 1, 1, rows.length, HEADER.length).setValues(rows); moved += rows.length; }
-  });
+  let moved = 0, removed = 0;
+  // 1) 이 탭 안에 섞인 예전 형식 줄 정리
+  if (sh.getLastRow() > 1) {
+    const cur = sh.getRange(1, 1, sh.getLastRow(), Math.max(sh.getLastColumn(), 13)).getValues();
+    const keep = [cur[0].slice(0, HEADER.length)];
+    cur.slice(1).forEach(r => {
+      if (r[2] === '통과' || r[2] === '미통과') { keep.push(r.slice(0, HEADER.length)); return; }
+      removed++;
+      if (Number(r[2]) === 16 && !/연결 확인용/.test(String(r[12]))) { keep.push(oldRow_(r)); moved++; }
+    });
+    if (removed) {
+      sh.getRange(1, 1, cur.length, cur[0].length).clearContent();
+      sh.getRange(1, 1, keep.length, HEADER.length).setValues(keep);
+    }
+  }
+  // 2) 예전 탭에서 테스트 단계 기록 옮기기 (처음 한 번)
+  if (!props.getProperty('migrated_v2')) {
+    ss.getSheets().forEach(old => {
+      if (old.getName() === SHEET_NAME || old.getLastRow() < 2) return;
+      const v = old.getDataRange().getValues();
+      if (String(v[0][2]) !== '미션' || String(v[0][8]).indexOf('소요') < 0) return;
+      const rows = v.slice(1).filter(r => Number(r[2]) === 16 && !/연결 확인용/.test(String(r[12]))).map(oldRow_);
+      if (rows.length) { sh.getRange(sh.getLastRow() + 1, 1, rows.length, HEADER.length).setValues(rows); moved += rows.length; }
+    });
+    props.setProperty('migrated_v2', '1');
+  }
   if (sh.getLastRow() > 2) sh.getRange(2, 1, sh.getLastRow() - 1, HEADER.length).sort({ column: 1, ascending: true });
-  props.setProperty('migrated_v2', '1');
-  return moved;
+  return moved + '건 옮김 · 잘못 들어간 예전 형식 ' + removed + '줄 정리';
 }
 
 // 붙여 넣은 뒤 한 번 실행: 권한 승인 · 시간대(한국) 설정 · 예전 테스트 기록 옮기기
 function testConnection() {
   const moved = migrateOld_();
-  Logger.log('연결된 시트: ' + SpreadsheetApp.openById(SHEET_ID).getName() + ' / ' + SHEET_NAME + ' 행 수: ' + sheet_().getLastRow() + ' / 옮긴 예전 기록: ' + moved + '건 / 지금(한국): ' + now_());
+  Logger.log('연결된 시트: ' + SpreadsheetApp.openById(SHEET_ID).getName() + ' / ' + SHEET_NAME + ' 행 수: ' + sheet_().getLastRow() + ' / ' + moved + ' / 지금(한국): ' + now_());
 }
