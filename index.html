@@ -531,7 +531,7 @@ const GOAL_TXT = { park:'스탠드 배정', land:'착륙', dep:'출발', emg:'�
    PROGRESS
    ========================================================= */
 /* 전체 기록 서버 주소 (Google Apps Script 웹 앱 URL). 비워 두면 이 기기 기록만 보입니다. */
-const RECORD_URL = 'https://script.google.com/macros/s/AKfycbx1FkXxxPFRdyORuWD_yJQ35pwcjmphKxCPgPUYs0DdZ_o6LZOZgmXDXl8NIpBWhL2OZg/exec';
+const RECORD_URL = 'https://script.google.com/macros/s/AKfycbwBa1GVCP99O8bglgfTLt4_l5KRiSf-Yy9UX2d9aOTcx4giWe0Zn1JDx5RDeik349ydnQ/exec';
 const UKEY = 'vtp3d-user', HKEY = 'vtp3d-history-v1';
 const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch(e){ return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} };
@@ -567,7 +567,7 @@ function parseKTime(v){
 }
 function testBoard(rows){
   const by = {};
-  rows.filter(r => +r.mission === 16).forEach(r => {
+  rows.filter(r => +r.mission === 16 && (+r.secs > 0 || r.ok)).forEach(r => {
     const n = cleanName(r.name); if (!n) return;
     const u = by[n] || (by[n] = { name:n, best:null, tries:0, last:0 });
     u.tries++; const t = parseKTime(r.time); if (t > u.last) u.last = t;
