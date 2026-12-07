@@ -27,30 +27,29 @@ b { color: var(--amber); }
 </head>
 <body>
 <main>
-  <div><h1>기록 서버 설정</h1><p class="sub">모든 사용자의 테스트 단계 결과를 Google 스프레드시트 「드론 관제 미션 기록」에 모으는 설정입니다. 처음 한 번만 하면 됩니다(약 3분).</p></div>
+  <div><h1>기록 서버 설정</h1><p class="sub">모든 사용자의 테스트 단계 결과를 Google 스프레드시트 「드론 관제 테스트 기록」에 모으는 설정입니다. 처음 한 번만 하면 됩니다(약 3분).</p></div>
   <section class="step"><span class="n">1</span><div><h2>Apps Script 열기</h2><p>아래 버튼을 누르면 새 Apps Script 프로젝트가 열립니다(script.new). 코드에 기록 시트 ID가 들어 있어 시트와 자동으로 연결됩니다. 시트를 만든 Google 계정으로 로그인한 상태여야 합니다.</p>
     <a class="btn" href="https://script.new" target="_blank" rel="noopener">Apps Script 열기</a>
-    <a class="btn ghost" href="https://docs.google.com/spreadsheets/d/1llZEshS-5It_nGeqAid8HtIgwCksoG2VOfLDZRVat0w/edit" target="_blank" rel="noopener">기록 시트 열기</a>
+    <a class="btn ghost" href="https://docs.google.com/spreadsheets/d/1k4SlVQzaAqT_V5jueDXDjZFsikCuOnVxq37evJHwZz4/edit" target="_blank" rel="noopener">기록 시트 열기</a>
     <p style="font-size:13px;color:var(--muted)">버튼이 안 열리면: 기록 시트를 열고 메뉴 <b>확장 프로그램 → Apps Script</b>를 누르세요.</p></div></section>
   <section class="step"><span class="n">2</span><div><h2>코드 붙여 넣기</h2><p>코드를 복사해, Apps Script 화면의 <code>Code.gs</code>에 있는 내용을 모두 지우고 붙여 넣은 뒤 <b>저장(Ctrl+S)</b>합니다.</p>
     <button class="btn" id="copy">코드 복사</button><span class="ok" id="copied" hidden>복사했습니다</span>
     <pre id="code">// 드론 관제 미션 · 테스트 단계 기록 서버
-// 연결된 스프레드시트: &quot;드론 관제 미션 기록&quot; → &quot;테스트 기록&quot; 탭에 쌓입니다.
-// 붙여 넣은 뒤: testConnection 한 번 실행 → [배포 → 배포 관리 → 연필 → 버전: 새 버전 → 배포] (주소는 그대로)
-const SHEET_ID = &#x27;1llZEshS-5It_nGeqAid8HtIgwCksoG2VOfLDZRVat0w&#x27;;
-const SHEET_NAME = &#x27;테스트 기록&#x27;;
+// 연결된 스프레드시트: &quot;드론 관제 테스트 기록&quot; (첫 번째 탭에 쌓입니다)
+// 붙여 넣은 뒤: testConnection 한 번 실행 → 배포
+const SHEET_ID = &#x27;1k4SlVQzaAqT_V5jueDXDjZFsikCuOnVxq37evJHwZz4&#x27;;
 const TZ = &#x27;Asia/Seoul&#x27;;
 const HEADER = [&#x27;시각&#x27;, &#x27;이름&#x27;, &#x27;결과&#x27;, &#x27;버틴 시간&#x27;, &#x27;위반 건수&#x27;, &#x27;위반 내역&#x27;, &#x27;상황 조치&#x27;, &#x27;종료 사유&#x27;];
 
 function sheet_() {
   const ss = SpreadsheetApp.openById(SHEET_ID);
   if (ss.getSpreadsheetTimeZone() !== TZ) ss.setSpreadsheetTimeZone(TZ);
-  let sh = ss.getSheetByName(SHEET_NAME);
-  if (!sh) { sh = ss.insertSheet(SHEET_NAME, 0); }
-  if (sh.getLastRow() === 0) {
-    sh.appendRow(HEADER); sh.setFrozenRows(1);
+  const sh = ss.getSheets()[0];
+  const first = sh.getLastRow() ? sh.getRange(1, 1, 1, HEADER.length).getValues()[0] : [];
+  if (first.join(&#x27;|&#x27;) !== HEADER.join(&#x27;|&#x27;)) {
+    if (sh.getLastRow() === 0) sh.appendRow(HEADER); else sh.getRange(1, 1, 1, HEADER.length).setValues([HEADER]);
+    sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, HEADER.length).setFontWeight(&#x27;bold&#x27;);
-    sh.getRange(&#x27;A:A&#x27;).setNumberFormat(&#x27;@&#x27;);
   }
   return sh;
 }
@@ -70,17 +69,23 @@ function doPost(e) {
     const d = JSON.parse((e &amp;&amp; e.postData &amp;&amp; e.postData.contents) || &#x27;{}&#x27;);
     const name = safe_(d.name, 20);
     if (!name || Number(d.mission) !== 16) return json_({ ok: false });
-    sheet_().appendRow([
+    const sh = sheet_();
+    const row = sh.getLastRow() + 1;
+    const cell = sh.getRange(row, 1, 1, HEADER.length);
+    cell.setNumberFormat(&#x27;@&#x27;);
+    cell.setValues([[
       now_(), name, d.ok ? &#x27;통과&#x27; : &#x27;미통과&#x27;, mmss_(num_(d.secs, 600)),
-      num_(d.viol, 99), safe_(d.vlist, 200) || &#x27;-&#x27;, safe_(d.ev, 10), safe_(d.reason, 60)
-    ]);
+      String(num_(d.viol, 99)), safe_(d.vlist, 200) || &#x27;-&#x27;, safe_(d.ev, 10), safe_(d.reason, 60)
+    ]]);
     return json_({ ok: true });
   } finally { lock.releaseLock(); }
 }
 
 function doGet() {
-  const values = sheet_().getDataRange().getDisplayValues().slice(1).slice(-5000);
-  const rows = values.map(r =&gt; {
+  const sh = sheet_();
+  if (sh.getLastRow() &lt; 2) return json_({ rows: [] });
+  const values = sh.getRange(2, 1, sh.getLastRow() - 1, HEADER.length).getDisplayValues().slice(-5000);
+  const rows = values.filter(r =&gt; r[2] === &#x27;통과&#x27; || r[2] === &#x27;미통과&#x27;).map(r =&gt; {
     const m = String(r[3]).match(/(\d+)\s*분\s*(\d+)\s*초/);
     return {
       time: String(r[0]).trim().replace(&#x27; &#x27;, &#x27;T&#x27;) + &#x27;+09:00&#x27;,
@@ -92,55 +97,10 @@ function doGet() {
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-// 예전 형식(모든 미션이 섞인 13칸 기록)을 정리합니다. 여러 번 실행해도 안전합니다.
-//  - &quot;테스트 기록&quot; 탭에 잘못 들어간 예전 형식 줄: 테스트 단계만 새 형식으로 바꾸고 나머지는 지웁니다.
-//  - 다른 탭(예전 기록 탭)의 테스트 단계 기록: 처음 한 번만 새 형식 · 한국 시간으로 옮깁니다(예전 탭은 그대로 둠).
-function oldRow_(r) {
-  return [
-    r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, &#x27;yyyy-MM-dd HH:mm:ss&#x27;) : String(r[0]),
-    String(r[1]), r[4] === &#x27;성공&#x27; ? &#x27;통과&#x27; : &#x27;미통과&#x27;, mmss_(num_(r[8], 600)),
-    num_(r[7], 99), &#x27;(이전 기록 · 내역 없음)&#x27;, String(r[11]), String(r[12])
-  ];
-}
-function migrateOld_() {
-  const props = PropertiesService.getScriptProperties();
-  const ss = SpreadsheetApp.openById(SHEET_ID);
-  const sh = sheet_();
-  sh.getRange(&#x27;A:A&#x27;).setNumberFormat(&#x27;@&#x27;);
-  let moved = 0, removed = 0;
-  // 1) 이 탭 안에 섞인 예전 형식 줄 정리
-  if (sh.getLastRow() &gt; 1) {
-    const cur = sh.getRange(1, 1, sh.getLastRow(), Math.max(sh.getLastColumn(), 13)).getValues();
-    const keep = [cur[0].slice(0, HEADER.length)];
-    cur.slice(1).forEach(r =&gt; {
-      if (r[2] === &#x27;통과&#x27; || r[2] === &#x27;미통과&#x27;) { keep.push(r.slice(0, HEADER.length)); return; }
-      removed++;
-      if (Number(r[2]) === 16 &amp;&amp; !/연결 확인용/.test(String(r[12]))) { keep.push(oldRow_(r)); moved++; }
-    });
-    if (removed) {
-      sh.getRange(1, 1, cur.length, cur[0].length).clearContent();
-      sh.getRange(1, 1, keep.length, HEADER.length).setValues(keep);
-    }
-  }
-  // 2) 예전 탭에서 테스트 단계 기록 옮기기 (처음 한 번)
-  if (!props.getProperty(&#x27;migrated_v2&#x27;)) {
-    ss.getSheets().forEach(old =&gt; {
-      if (old.getName() === SHEET_NAME || old.getLastRow() &lt; 2) return;
-      const v = old.getDataRange().getValues();
-      if (String(v[0][2]) !== &#x27;미션&#x27; || String(v[0][8]).indexOf(&#x27;소요&#x27;) &lt; 0) return;
-      const rows = v.slice(1).filter(r =&gt; Number(r[2]) === 16 &amp;&amp; !/연결 확인용/.test(String(r[12]))).map(oldRow_);
-      if (rows.length) { sh.getRange(sh.getLastRow() + 1, 1, rows.length, HEADER.length).setValues(rows); moved += rows.length; }
-    });
-    props.setProperty(&#x27;migrated_v2&#x27;, &#x27;1&#x27;);
-  }
-  if (sh.getLastRow() &gt; 2) sh.getRange(2, 1, sh.getLastRow() - 1, HEADER.length).sort({ column: 1, ascending: true });
-  return moved + &#x27;건 옮김 · 잘못 들어간 예전 형식 &#x27; + removed + &#x27;줄 정리&#x27;;
-}
-
-// 붙여 넣은 뒤 한 번 실행: 권한 승인 · 시간대(한국) 설정 · 예전 테스트 기록 옮기기
+// 붙여 넣은 뒤 한 번 실행: 권한 승인 · 한국 시간대 설정 · 연결 확인
 function testConnection() {
-  const moved = migrateOld_();
-  Logger.log(&#x27;연결된 시트: &#x27; + SpreadsheetApp.openById(SHEET_ID).getName() + &#x27; / &#x27; + SHEET_NAME + &#x27; 행 수: &#x27; + sheet_().getLastRow() + &#x27; / &#x27; + moved + &#x27; / 지금(한국): &#x27; + now_());
+  const sh = sheet_();
+  Logger.log(&#x27;연결된 시트: &#x27; + SpreadsheetApp.openById(SHEET_ID).getName() + &#x27; / 행 수: &#x27; + sh.getLastRow() + &#x27; / 지금(한국): &#x27; + now_());
 }
 </pre></div></section>
   <section class="step"><span class="n">3</span><div><h2>권한 승인</h2><ol><li>위쪽 함수 선택 칸에서 <code>testConnection</code>을 고르고 <b>실행</b>을 누릅니다.</li><li>권한 검토 창이 뜨면 계정을 고르고 <b>고급 → (안전하지 않음)으로 이동 → 허용</b>을 누릅니다. 내가 만든 스크립트라 나오는 정상 안내입니다.</li><li>아래 실행 로그에 「연결된 시트: 드론 관제 미션 기록」이 보이면 성공입니다.</li></ol></div></section>
