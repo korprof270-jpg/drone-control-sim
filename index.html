@@ -1467,7 +1467,7 @@ function violation(key, a, pts){
   SFX.play('viol');
   if (G.tutorial){ flashToast('주의', LESSON[key][0], true); return; }
   const [title, lesson] = LESSON[key];
-  G.stats.viol++; addScore(-pts);
+  G.stats.viol++; addScore(-pts); G.vlog = G.vlog || {}; G.vlog[title] = (G.vlog[title] || 0) + 1;
   G.incidents.push({ t:fmt(G.len - G.t), title:(a ? a.cs+' · ' : '') + title, lesson, pts:-pts });
   log(`위반: ${title}${a ? ' ('+a.cs+')' : ''} −${pts}`, 'bad');
   flashToast('위반', title, true);
@@ -1711,7 +1711,7 @@ function update(dt){
     if (a.st==='deboard'){ a.turn -= dt; if (a.turn <= 0){ log(`${a.cs}: 임시 주기장 승객 하기 완료`); removeAc(a); } }
     if (!G.tutorial && ['inbound','holding','approach','goaround'].includes(a.st)){
       a.bat -= dt * (a.emg ? 0.6 : 0.3);
-      if (a.bat <= 12 && !a.emg){ a.emg = true; G.stats.viol++; addScore(-50); G.incidents.push({ t:fmt(G.len-G.t), title:a.cs+' · '+LESSON.battery[0], lesson:LESSON.battery[1], pts:-50 }); log(`${a.cs}: 배터리 12%, 비상 선언 −50`, 'bad'); flashToast('배터리 비상', a.cs, true); SFX.play('alarm'); }
+      if (a.bat <= 12 && !a.emg){ a.emg = true; G.stats.viol++; G.vlog = G.vlog || {}; G.vlog['배터리 비상'] = (G.vlog['배터리 비상'] || 0) + 1; addScore(-50); G.incidents.push({ t:fmt(G.len-G.t), title:a.cs+' · '+LESSON.battery[0], lesson:LESSON.battery[1], pts:-50 }); log(`${a.cs}: 배터리 12%, 비상 선언 −50`, 'bad'); flashToast('배터리 비상', a.cs, true); SFX.play('alarm'); }
       if (a.bat <= 0){ a.bat = 0; G.stats.forced++; addScore(-300); G.incidents.push({ t:fmt(G.len-G.t), title:a.cs+' · '+LESSON.forced[0], lesson:LESSON.forced[1], pts:-300 }); log(`${a.cs}: 배터리 소진, 강제 착륙 −300`, 'bad'); SFX.play('bad'); removeAc(a); }
     }
   });
@@ -2074,11 +2074,12 @@ function togglePause(){ if (!G || !G.running) return; G.paused = !G.paused; if (
 $('#g-pause').onclick = togglePause; $('#resume').onclick = togglePause;
 $('#g-quit').onclick = () => {
   if (G && G.m && G.m.test && !G.tutorial && !G.ended && G.t >= 1){ const s = G.stats; G.ended = true;
-    recordResult({ time:new Date().toISOString(), name:USER || '이름 없음', mission:G.m.id, title:G.m.title, ok:false, stars:0, score:Math.round(G.score), viol:s.viol, secs:Math.round(G.t), land:s.land, dep:s.dep, ev:`${s.evOk}/${s.evTot}`, reason:'중도 종료 (그만두기)' }); }
+    recordResult({ time:new Date().toISOString(), name:USER || '이름 없음', mission:G.m.id, title:G.m.title, ok:false, stars:0, score:Math.round(G.score), viol:s.viol, secs:Math.round(G.t), land:s.land, dep:s.dep, ev:`${s.evOk}/${s.evTot}`, vlist: vlistText(), reason:'중도 종료 (그만두기)' }); }
   SFX.hum(0); stopAmbience(); if (G){ G.running = false; clearScene(); } T = null; $('#tcap').hidden = true; $('#tmark').hidden = true; document.querySelectorAll('.tut-ring').forEach(e => e.classList.remove('tut-ring')); $('#bov').hidden = true; renderMenu(); show('menu'); };
 document.addEventListener('keydown', e => { if (e.code==='Space' && G && G.running && !G.briefing && !$('#gamebox').hidden){ e.preventDefault(); togglePause(); } });
 document.addEventListener('visibilitychange', () => { if (document.hidden && G && G.running && !G.paused && !G.briefing) togglePause(); });
 
+function vlistText(){ const v = (G && G.vlog) || {}; return Object.entries(v).sort((a,b) => b[1]-a[1]).map(([k,n]) => n > 1 ? `${k} ${n}건` : k).join(', '); }
 function endMission(ok, why){
   if (G.ended) return; G.ended = true; G.running = false; SFX.hum(0); stopAmbience(); SFX.play(ok ? 'win' : 'lose');
   const m = G.m, s = G.stats;
@@ -2086,7 +2087,7 @@ function endMission(ok, why){
   const timeLeftRatio = (G.len - G.t) / G.len;
   const st = !ok ? 0 : (s.viol === 0 && allEv && timeLeftRatio >= 0.2) ? 3 : s.viol === 0 ? 2 : 1;
   if (ok && !m.test){ PROG.stars[m.id] = Math.max(PROG.stars[m.id]||0, st); PROG.unlocked = Math.max(PROG.unlocked, Math.min(15, m.id+1)); saveProg(PROG); }
-  recordResult({ time:new Date().toISOString(), name:USER || '이름 없음', mission:m.id, title:m.title, ok, stars:st, score:Math.round(G.score), viol:s.viol, secs:Math.round(G.t), land:s.land, dep:s.dep, ev:`${s.evOk}/${s.evTot}`, reason: ok ? '' : (why || '') });
+  recordResult({ time:new Date().toISOString(), name:USER || '이름 없음', mission:m.id, title:m.title, ok, stars:st, score:Math.round(G.score), viol:s.viol, secs:Math.round(G.t), land:s.land, dep:s.dep, ev:`${s.evOk}/${s.evTot}`, vlist: vlistText(), reason: ok ? '' : (why || '') });
   const next = MISSIONS.find(x => x.id === m.id+1);
   const inc = G.incidents.length ? G.incidents.map(i => `<div class="i"><span class="tt">${i.t}</span><span>${esc(i.title)}<span class="k">${esc(i.lesson)}</span></span><span class="p ${i.pts<0?'neg':'pos'}">${i.pts>0?'+':''}${i.pts}</span></div>`).join('') : '<p class="noone">위반이나 잘못된 조치가 없습니다.</p>';
   const goals = Object.entries(m.goals).map(([k,v]) => { const cur = k==='ev' ? s.evOk : s[k]; return `<div class="goal"><span>${GOAL_TXT[k]}</span><b style="color:${cur>=v?'var(--green)':'var(--red)'}">${cur} / ${v}</b></div>`; }).join('');
