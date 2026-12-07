@@ -531,7 +531,7 @@ const GOAL_TXT = { park:'스탠드 배정', land:'착륙', dep:'출발', emg:'�
    PROGRESS
    ========================================================= */
 /* 전체 기록 서버 주소 (Google Apps Script 웹 앱 URL). 비워 두면 이 기기 기록만 보입니다. */
-const RECORD_URL = 'https://script.google.com/macros/s/AKfycbzUeKv4Y6IG53keZnIOTVWPHfSb4QZ0aM2Ug73quBgyDWSkwOZuqgJYcxN7YEIDKPbt/exec';
+const RECORD_URL = 'https://script.google.com/macros/s/AKfycbx1FkXxxPFRdyORuWD_yJQ35pwcjmphKxCPgPUYs0DdZ_o6LZOZgmXDXl8NIpBWhL2OZg/exec';
 const UKEY = 'vtp3d-user', HKEY = 'vtp3d-history-v1';
 const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch(e){ return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} };
@@ -558,12 +558,19 @@ const fmtDate = t => { if (!t) return '-'; const d = new Date(t); if (isNaN(d)) 
   try { const o = {}; new Intl.DateTimeFormat('en-US', { timeZone:'Asia/Seoul', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(d).forEach(x => o[x.type] = x.value); return `${o.month}/${o.day} ${o.hour}:${o.minute}`; }
   catch(e){ return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; } };
 const fmtMS = t => { t = Math.max(0, Math.round(+t || 0)); return `${Math.floor(t/60)}분 ${t%60}초`; };
+function parseKTime(v){
+  const str = String(v || ''); if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(str)) { const d = +new Date(str); if (d) return d; }
+  const m = str.replace(/\+09:00$/, '').match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D*?(오전|오후|AM|PM)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/i);
+  if (!m) return +new Date(str) || 0;
+  let h = +m[5]; const ap = (m[4] || '').toUpperCase(); if ((ap === '오후' || ap === 'PM') && h < 12) h += 12; if ((ap === '오전' || ap === 'AM') && h === 12) h = 0;
+  return Date.UTC(+m[1], +m[2]-1, +m[3], h - 9, +m[6], +(m[7] || 0));
+}
 function testBoard(rows){
   const by = {};
   rows.filter(r => +r.mission === 16).forEach(r => {
     const n = cleanName(r.name); if (!n) return;
     const u = by[n] || (by[n] = { name:n, best:null, tries:0, last:0 });
-    u.tries++; const t = +new Date(r.time) || 0; if (t > u.last) u.last = t;
+    u.tries++; const t = parseKTime(r.time); if (t > u.last) u.last = t;
     const cur = { ok:!!r.ok, secs:+r.secs || 0, viol:+r.viol || 0 };
     const b = u.best; if (!b || (cur.ok && !b.ok) || (cur.ok === b.ok && (cur.secs > b.secs || (cur.secs === b.secs && cur.viol < b.viol)))) u.best = cur;
   });
