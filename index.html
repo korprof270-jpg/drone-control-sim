@@ -23,6 +23,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.send-st { margin: 0; font-size: calc(13px * var(--fs)); font-weight: 700; } .send-st.busy { color: var(--muted); } .send-st.ok { color: var(--green); } .send-st.fail { color: var(--red); }
 html[data-fs="l"] { --fs: 1.18; }
 html[data-fs="xl"] { --fs: 1.36; }
 .fsbox { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
@@ -545,8 +546,37 @@ function cleanName(v){ return String(v || '').replace(/[\u0000-\u001f<>]/g, '').
 function recordResult(r){
   const h = lsGet(HKEY, []); h.push(r); if (h.length > 2000) h.splice(0, h.length - 2000); lsSet(HKEY, h);
   if (!RECORD_URL || +r.mission !== 16) return;
-  try { fetch(RECORD_URL, { method:'POST', mode:'no-cors', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(r) }).catch(() => {}); } catch(e){}
+  r.uid = r.uid || (Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
+  const q = lsGet(PENDKEY, []); q.push(r); lsSet(PENDKEY, q.slice(-50));
+  flushPending();
 }
+/* 테스트 기록 전송: 실패하면 이 기기에 보관했다가 다음에 다시 보냅니다 */
+const PENDKEY = 'vtp3d-pending-v1';
+let flushing = false;
+function sendStatus(state, n){
+  const el = document.getElementById('e-send'); if (!el) return;
+  el.className = 'send-st ' + state;
+  el.textContent = state === 'ok' ? '✓ 기록 시트에 저장했습니다.' : state === 'busy' ? '기록 시트에 보내는 중…' : `⚠ 기록을 보내지 못했습니다 (${n}건 보관 중). 인터넷 연결을 확인하면 자동으로 다시 보냅니다.`;
+  const b = document.getElementById('e-resend'); if (b) b.hidden = state !== 'fail';
+}
+async function flushPending(){
+  if (!RECORD_URL || flushing) return; flushing = true;
+  let q = lsGet(PENDKEY, []); if (q.length) sendStatus('busy');
+  for (const r of q.slice()){
+    let ok = false;
+    try {
+      const res = await fetch(RECORD_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(r) });
+      const j = await res.json().catch(() => null); ok = !!(j && (j.ok || j.ok === false));
+    } catch(e){
+      try { await fetch(RECORD_URL, { method:'POST', mode:'no-cors', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(r) }); ok = 'maybe'; } catch(e2){}
+    }
+    if (ok){ q = lsGet(PENDKEY, []).filter(x => x.uid !== r.uid); lsSet(PENDKEY, q); }
+  }
+  q = lsGet(PENDKEY, []); flushing = false;
+  sendStatus(q.length ? 'fail' : 'ok', q.length);
+}
+window.addEventListener('online', () => flushPending());
+setTimeout(() => flushPending(), 1500);
 async function loadBoard(){
   if (RECORD_URL){
     try { const res = await fetch(RECORD_URL + (RECORD_URL.includes('?') ? '&' : '?') + 'mode=rows', { cache:'no-store' }); const j = await res.json(); if (j && Array.isArray(j.rows)) return { rows:j.rows, shared:true }; } catch(e){}
@@ -2104,7 +2134,8 @@ function endMission(ok, why){
     <p class="label">테스트 단계 · 10분</p>
     <h2 style="color:${ok?'var(--green)':'var(--red)'}">${ok ? '테스트 통과' : '테스트 종료'}</h2>
     <p>${ok ? '10분을 모두 버텼습니다.' : esc(why || '')}</p>
-    <p style="color:var(--muted);margin:0">기록됨 · <b style="color:var(--amber)">${esc(USER || '이름 없음')}</b></p>
+    <p style="color:var(--muted);margin:0">응시자 · <b style="color:var(--amber)">${esc(USER || '이름 없음')}</b></p>
+    <p class="send-st busy" id="e-send" role="status">기록 시트에 보내는 중…</p><button class="btn" id="e-resend" hidden style="align-self:flex-start">다시 보내기</button>
     <div class="stats">
       <div class="stat"><p class="label">버틴 시간</p><p class="v">${fmt(G.t)}</p></div>
       <div class="stat"><p class="label">도달 난이도</p><p class="v">Lv.${lv}</p></div>
@@ -2115,6 +2146,7 @@ function endMission(ok, why){
     <div><p class="label" style="margin-bottom:6px">복기 · 놓친 원칙</p><div class="inc">${inc}</div></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn primary" id="e-retry" style="padding:12px 20px">다시 도전</button><button class="btn" id="e-menu" style="padding:12px 20px">메인 화면</button></div>`;
     $('#endbox').hidden = false;
+    $('#e-resend').onclick = () => flushPending(); if (!flushing) { const n = lsGet(PENDKEY, []).length; sendStatus(n ? 'fail' : 'ok', n); }
     $('#e-retry').onclick = () => { $('#endbox').hidden = true; clearScene(); startPlay(JSON.parse(JSON.stringify(TEST_M))); };
     $('#e-menu').onclick = () => { $('#endbox').hidden = true; clearScene(); renderMenu(); show('menu'); };
     return;
