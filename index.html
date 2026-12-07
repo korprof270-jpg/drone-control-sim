@@ -310,9 +310,9 @@ table.rec .ok { color: var(--green); font-weight: 700; } table.rec .ng { color: 
       <div id="reclist" class="panel" hidden>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><p class="label" id="rec-title">관제사 기록</p><button class="btn" id="rec-refresh" style="font-size: calc(12px * var(--fs));padding:4px 10px">새로고침</button></div>
         <p class="rec-note" id="rec-note"></p>
-        <div class="tblwrap"><table class="rec"><thead><tr><th>순위</th><th>이름</th><th>최고 단계</th><th>테스트</th><th>별</th><th>최고 점수 합</th><th>도전</th><th>최근 기록</th></tr></thead><tbody id="rec-body"></tbody></table></div>
+        <div class="tblwrap"><table class="rec"><thead><tr><th>순위</th><th>이름</th><th>최고 기록 (버틴 시간)</th><th>결과</th><th>위반</th><th>도전</th><th>최근 기록</th></tr></thead><tbody id="rec-body"></tbody></table></div>
         <p class="label" style="margin-top:14px">내 단계별 결과 <span id="rec-me"></span></p>
-        <div class="tblwrap"><table class="rec"><thead><tr><th>미션</th><th>결과</th><th>별</th><th>점수</th><th>위반</th><th>도전 횟수</th></tr></thead><tbody id="rec-mine"></tbody></table></div>
+        <div class="tblwrap"><table class="rec"><thead><tr><th>미션</th><th>결과</th><th>위반</th><th>도전 횟수</th></tr></thead><tbody id="rec-mine"></tbody></table></div>
       </div>
       <div id="mlist" hidden>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px"><p class="label">미션 선택 · 열린 미션을 누르면 바로 시작합니다</p><button class="btn" id="reset" style="font-size: calc(12px * var(--fs));padding:4px 10px">진행 초기화</button></div>
@@ -544,20 +544,8 @@ function setUser(name){ USER = name; try { localStorage.setItem(UKEY, name); } c
 function cleanName(v){ return String(v || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 20); }
 function recordResult(r){
   const h = lsGet(HKEY, []); h.push(r); if (h.length > 2000) h.splice(0, h.length - 2000); lsSet(HKEY, h);
-  if (!RECORD_URL) return;
+  if (!RECORD_URL || +r.mission !== 16) return;
   try { fetch(RECORD_URL, { method:'POST', mode:'no-cors', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(r) }).catch(() => {}); } catch(e){}
-}
-function aggregate(rows){
-  const by = {};
-  rows.forEach(r => {
-    const n = cleanName(r.name); if (!n) return;
-    const u = by[n] || (by[n] = { name:n, best:0, stars:{}, score:{}, tries:0, last:0, test:0, testOk:false });
-    u.tries++; const t = +new Date(r.time) || 0; if (t > u.last) u.last = t;
-    if (+r.mission === 16){ u.test = Math.max(u.test, +r.secs || 0); if (r.ok) u.testOk = true; return; }
-    if (r.ok){ const m = +r.mission || 0; if (m > u.best) u.best = m; u.stars[m] = Math.max(u.stars[m] || 0, +r.stars || 0); u.score[m] = Math.max(u.score[m] || 0, +r.score || 0); }
-  });
-  return Object.values(by).map(u => ({ name:u.name, best:u.best, test:u.test, testOk:u.testOk, stars:Object.values(u.stars).reduce((a,b) => a+b, 0), score:Object.values(u.score).reduce((a,b) => a+b, 0), tries:u.tries, last:u.last }))
-    .sort((a,b) => b.best - a.best || b.stars - a.stars || b.score - a.score);
 }
 async function loadBoard(){
   if (RECORD_URL){
@@ -566,19 +554,32 @@ async function loadBoard(){
   }
   return { rows:lsGet(HKEY, []), shared:false };
 }
-const fmtDate = t => { if (!t) return '-'; const d = new Date(t); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
+const fmtDate = t => { if (!t) return '-'; const d = new Date(t); if (isNaN(d)) return '-';
+  try { const o = {}; new Intl.DateTimeFormat('en-US', { timeZone:'Asia/Seoul', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(d).forEach(x => o[x.type] = x.value); return `${o.month}/${o.day} ${o.hour}:${o.minute}`; }
+  catch(e){ return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; } };
+const fmtMS = t => { t = Math.max(0, Math.round(+t || 0)); return `${Math.floor(t/60)}분 ${t%60}초`; };
+function testBoard(rows){
+  const by = {};
+  rows.filter(r => +r.mission === 16).forEach(r => {
+    const n = cleanName(r.name); if (!n) return;
+    const u = by[n] || (by[n] = { name:n, best:null, tries:0, last:0 });
+    u.tries++; const t = +new Date(r.time) || 0; if (t > u.last) u.last = t;
+    const cur = { ok:!!r.ok, secs:+r.secs || 0, viol:+r.viol || 0 };
+    const b = u.best; if (!b || (cur.ok && !b.ok) || (cur.ok === b.ok && (cur.secs > b.secs || (cur.secs === b.secs && cur.viol < b.viol)))) u.best = cur;
+  });
+  return Object.values(by).sort((a,b) => (b.best.ok - a.best.ok) || (b.best.secs - a.best.secs) || (a.best.viol - b.best.viol) || (a.last - b.last));
+}
 async function renderRecords(){
-  $('#rec-body').innerHTML = '<tr><td colspan="8" class="noone">불러오는 중…</td></tr>';
+  $('#rec-body').innerHTML = '<tr><td colspan="7" class="noone">불러오는 중…</td></tr>';
   const { rows, shared, failed } = await loadBoard();
-  $('#rec-title').textContent = shared ? '전체 관제사 기록' : '이 기기의 관제사 기록';
-  $('#rec-note').textContent = shared ? '모든 사용자의 결과가 모입니다. 최고 단계는 성공한 가장 높은 미션입니다.' : failed ? '전체 기록 서버에 연결하지 못해 이 기기 기록만 보여 줍니다.' : '이 기기에서 플레이한 기록입니다. 전체 사용자 기록은 기록 서버를 연결하면 모입니다.';
-  const list = aggregate(rows);
-  $('#rec-body').innerHTML = list.length ? list.map((u,i) => `<tr class="${u.name===USER?'me':''}"><td>${i+1}</td><td>${esc(u.name)}</td><td>${u.best ? '미션 '+u.best : '-'}</td><td>${u.testOk ? '<span class="ok">통과</span>' : u.test ? fmt(u.test) : '-'}</td><td>★ ${u.stars}</td><td>${u.score}</td><td>${u.tries}</td><td>${fmtDate(u.last)}</td></tr>`).join('') : '<tr><td colspan="8" class="noone">아직 기록이 없습니다.</td></tr>';
-  const mine = rows.filter(r => cleanName(r.name) === USER);
-  $('#rec-me').textContent = USER ? `· ${USER}` : '';
-  $('#rec-mine').innerHTML = MISSIONS.map(m => { const rs = mine.filter(r => +r.mission === m.id); if (!rs.length) return ''; const okR = rs.filter(r => r.ok);
-    const best = okR.sort((a,b) => (b.stars-a.stars) || (b.score-a.score))[0];
-    return `<tr><td>${m.id}. ${esc(m.title)}</td><td class="${best?'ok':'ng'}">${best ? '성공' : '실패'}</td><td>${best ? '★'.repeat(best.stars) : '-'}</td><td>${best ? best.score : Math.max(...rs.map(r => +r.score||0))}</td><td>${best ? best.viol : '-'}</td><td>${rs.length}</td></tr>`; }).join('') || '<tr><td colspan="6" class="noone">아직 결과가 없습니다.</td></tr>';
+  $('#rec-title').textContent = shared ? '테스트 단계 전체 기록' : '테스트 단계 기록 (이 기기)';
+  $('#rec-note').textContent = shared ? '모든 사용자의 테스트 단계(10분) 결과입니다. 통과한 사람이 먼저, 그다음 오래 버틴 순서입니다.' : failed ? '전체 기록 서버에 연결하지 못해 이 기기 기록만 보여 줍니다.' : '이 기기에서 플레이한 테스트 단계 기록입니다.';
+  const list = testBoard(rows);
+  $('#rec-body').innerHTML = list.length ? list.map((u,i) => `<tr class="${u.name===USER?'me':''}"><td>${i+1}</td><td>${esc(u.name)}</td><td>${fmtMS(u.best.secs)}</td><td class="${u.best.ok?'ok':'ng'}">${u.best.ok ? '통과' : '미통과'}</td><td>${u.best.viol}</td><td>${u.tries}</td><td>${fmtDate(u.last)}</td></tr>`).join('') : '<tr><td colspan="7" class="noone">아직 테스트 기록이 없습니다.</td></tr>';
+  const mine = lsGet(HKEY, []).filter(r => cleanName(r.name) === USER);
+  $('#rec-me').textContent = USER ? `· ${USER} · 이 기기` : '';
+  $('#rec-mine').innerHTML = MISSIONS.map(m => { const rs = mine.filter(r => +r.mission === m.id); if (!rs.length) return ''; const best = rs.filter(r => r.ok).sort((a,b) => a.viol - b.viol)[0];
+    return `<tr><td>${m.id}. ${esc(m.title)}</td><td class="${best?'ok':'ng'}">${best ? '성공' : '실패'}</td><td>${best ? best.viol : '-'}</td><td>${rs.length}</td></tr>`; }).join('') || '<tr><td colspan="4" class="noone">아직 결과가 없습니다.</td></tr>';
 }
 
 /* =========================================================

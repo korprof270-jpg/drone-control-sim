@@ -27,22 +27,26 @@ b { color: var(--amber); }
 </head>
 <body>
 <main>
-  <div><h1>기록 서버 설정</h1><p class="sub">모든 사용자의 미션 결과를 Google 스프레드시트 「드론 관제 미션 기록」에 모으는 설정입니다. 처음 한 번만 하면 됩니다(약 3분).</p></div>
+  <div><h1>기록 서버 설정</h1><p class="sub">모든 사용자의 테스트 단계 결과를 Google 스프레드시트 「드론 관제 미션 기록」에 모으는 설정입니다. 처음 한 번만 하면 됩니다(약 3분).</p></div>
   <section class="step"><span class="n">1</span><div><h2>Apps Script 열기</h2><p>아래 버튼을 누르면 새 Apps Script 프로젝트가 열립니다(script.new). 코드에 기록 시트 ID가 들어 있어 시트와 자동으로 연결됩니다. 시트를 만든 Google 계정으로 로그인한 상태여야 합니다.</p>
     <a class="btn" href="https://script.new" target="_blank" rel="noopener">Apps Script 열기</a>
     <a class="btn ghost" href="https://docs.google.com/spreadsheets/d/1llZEshS-5It_nGeqAid8HtIgwCksoG2VOfLDZRVat0w/edit" target="_blank" rel="noopener">기록 시트 열기</a>
     <p style="font-size:13px;color:var(--muted)">버튼이 안 열리면: 기록 시트를 열고 메뉴 <b>확장 프로그램 → Apps Script</b>를 누르세요.</p></div></section>
   <section class="step"><span class="n">2</span><div><h2>코드 붙여 넣기</h2><p>코드를 복사해, Apps Script 화면의 <code>Code.gs</code>에 있는 내용을 모두 지우고 붙여 넣은 뒤 <b>저장(Ctrl+S)</b>합니다.</p>
     <button class="btn" id="copy">코드 복사</button><span class="ok" id="copied" hidden>복사했습니다</span>
-    <pre id="code">// 드론 관제 미션 · 전체 기록 서버
-// 연결된 스프레드시트: &quot;드론 관제 미션 기록&quot;
-// 사용법: 오른쪽 위 [배포 → 새 배포 → 유형: 웹 앱] / 실행 사용자: 나 / 액세스 권한: 모든 사용자 → 배포
+    <pre id="code">// 드론 관제 미션 · 테스트 단계 기록 서버
+// 연결된 스프레드시트: &quot;드론 관제 미션 기록&quot; → &quot;테스트 기록&quot; 탭에 쌓입니다.
+// 사용법: 오른쪽 위 [배포 → 배포 관리 → 연필 → 버전: 새 버전 → 배포] (주소는 그대로 유지)
 const SHEET_ID = &#x27;1llZEshS-5It_nGeqAid8HtIgwCksoG2VOfLDZRVat0w&#x27;;
-const HEADER = [&#x27;시각&#x27;, &#x27;이름&#x27;, &#x27;미션&#x27;, &#x27;미션 이름&#x27;, &#x27;결과&#x27;, &#x27;별&#x27;, &#x27;점수&#x27;, &#x27;위반&#x27;, &#x27;소요(초)&#x27;, &#x27;착륙&#x27;, &#x27;출발&#x27;, &#x27;상황 조치&#x27;, &#x27;실패 사유&#x27;];
+const SHEET_NAME = &#x27;테스트 기록&#x27;;
+const TZ = &#x27;Asia/Seoul&#x27;;
+const HEADER = [&#x27;시각&#x27;, &#x27;이름&#x27;, &#x27;결과&#x27;, &#x27;버틴 시간&#x27;, &#x27;위반&#x27;, &#x27;상황 조치&#x27;, &#x27;종료 사유&#x27;];
 
 function sheet_() {
-  const sh = SpreadsheetApp.openById(SHEET_ID).getSheets()[0];
-  if (sh.getLastRow() === 0) { sh.appendRow(HEADER); }
+  const ss = SpreadsheetApp.openById(SHEET_ID);
+  let sh = ss.getSheetByName(SHEET_NAME);
+  if (!sh) { sh = ss.insertSheet(SHEET_NAME, 0); }
+  if (sh.getLastRow() === 0) { sh.appendRow(HEADER); sh.setFrozenRows(1); sh.getRange(1, 1, 1, HEADER.length).setFontWeight(&#x27;bold&#x27;); }
   return sh;
 }
 function safe_(v, n) {
@@ -50,7 +54,8 @@ function safe_(v, n) {
   if (/^[=+\-@]/.test(s)) s = &quot;&#x27;&quot; + s;
   return s;
 }
-function num_(v, max) { const n = Number(v); return isFinite(n) ? Math.max(-100000, Math.min(max || 100000, Math.round(n))) : 0; }
+function num_(v, max) { const n = Number(v); return isFinite(n) ? Math.max(0, Math.min(max || 100000, Math.round(n))) : 0; }
+function mmss_(sec) { return Math.floor(sec / 60) + &#x27;분 &#x27; + (sec % 60) + &#x27;초&#x27;; }
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -58,29 +63,32 @@ function doPost(e) {
   try {
     const d = JSON.parse((e &amp;&amp; e.postData &amp;&amp; e.postData.contents) || &#x27;{}&#x27;);
     const name = safe_(d.name, 20);
-    if (!name) return json_({ ok: false });
-    sheet_().appendRow([
-      new Date(), name, num_(d.mission, 16), safe_(d.title, 30), d.ok ? &#x27;성공&#x27; : &#x27;실패&#x27;,
-      num_(d.stars, 3), num_(d.score), num_(d.viol, 99), num_(d.secs, 600),
-      num_(d.land, 99), num_(d.dep, 99), safe_(d.ev, 10), safe_(d.reason, 60)
+    if (!name || Number(d.mission) !== 16) return json_({ ok: false });
+    const sh = sheet_();
+    sh.appendRow([
+      Utilities.formatDate(new Date(), TZ, &#x27;yyyy-MM-dd HH:mm:ss&#x27;), name, d.ok ? &#x27;통과&#x27; : &#x27;미통과&#x27;,
+      mmss_(num_(d.secs, 600)), num_(d.viol, 99), safe_(d.ev, 10), safe_(d.reason, 60)
     ]);
     return json_({ ok: true });
   } finally { lock.releaseLock(); }
 }
 
 function doGet() {
-  const values = sheet_().getDataRange().getValues().slice(1).slice(-5000);
-  const rows = values.map(r =&gt; ({
-    time: r[0] instanceof Date ? r[0].toISOString() : String(r[0]),
-    name: String(r[1]).replace(/^&#x27;/, &#x27;&#x27;), mission: Number(r[2]), title: String(r[3]),
-    ok: r[4] === &#x27;성공&#x27;, stars: Number(r[5]), score: Number(r[6]), viol: Number(r[7]), secs: Number(r[8])
-  }));
+  const values = sheet_().getDataRange().getDisplayValues().slice(1).slice(-5000);
+  const rows = values.map(r =&gt; {
+    const m = String(r[3]).match(/(\d+)\s*분\s*(\d+)\s*초/);
+    return {
+      time: String(r[0]).replace(&#x27; &#x27;, &#x27;T&#x27;) + &#x27;+09:00&#x27;,
+      name: String(r[1]).replace(/^&#x27;/, &#x27;&#x27;), mission: 16, ok: r[2] === &#x27;통과&#x27;,
+      secs: m ? Number(m[1]) * 60 + Number(m[2]) : 0, viol: Number(r[4]) || 0
+    };
+  });
   return json_({ rows });
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 // 배포 전에 한 번 실행해 권한을 승인하고 연결을 확인하는 함수
-function testConnection() { Logger.log(&#x27;연결된 시트: &#x27; + SpreadsheetApp.openById(SHEET_ID).getName() + &#x27; / 행 수: &#x27; + sheet_().getLastRow()); }
+function testConnection() { Logger.log(&#x27;연결된 시트: &#x27; + SpreadsheetApp.openById(SHEET_ID).getName() + &#x27; / &#x27; + SHEET_NAME + &#x27; 행 수: &#x27; + sheet_().getLastRow() + &#x27; / 지금(한국): &#x27; + Utilities.formatDate(new Date(), TZ, &#x27;yyyy-MM-dd HH:mm:ss&#x27;)); }
 </pre></div></section>
   <section class="step"><span class="n">3</span><div><h2>권한 승인</h2><ol><li>위쪽 함수 선택 칸에서 <code>testConnection</code>을 고르고 <b>실행</b>을 누릅니다.</li><li>권한 검토 창이 뜨면 계정을 고르고 <b>고급 → (안전하지 않음)으로 이동 → 허용</b>을 누릅니다. 내가 만든 스크립트라 나오는 정상 안내입니다.</li><li>아래 실행 로그에 「연결된 시트: 드론 관제 미션 기록」이 보이면 성공입니다.</li></ol></div></section>
   <section class="step"><span class="n">4</span><div><h2>웹 앱으로 배포</h2><ol><li>오른쪽 위 <b>배포 → 새 배포</b>를 누릅니다.</li><li>톱니바퀴(유형 선택)에서 <b>웹 앱</b>을 고릅니다.</li><li>실행 사용자: <b>나</b>, 액세스 권한이 있는 사용자: <b>모든 사용자</b> → <b>배포</b>.</li><li>나온 <b>웹 앱 URL</b>(<code>https://script.google.com/macros/s/…/exec</code>)을 복사합니다.</li></ol></div></section>
