@@ -531,7 +531,7 @@ const GOAL_TXT = { park:'스탠드 배정', land:'착륙', dep:'출발', emg:'�
    PROGRESS
    ========================================================= */
 /* 전체 기록 서버 주소 (Google Apps Script 웹 앱 URL). 비워 두면 이 기기 기록만 보입니다. */
-const RECORD_URL = '';
+const RECORD_URL = 'https://script.google.com/macros/s/AKfycbzUeKv4Y6IG53keZnIOTVWPHfSb4QZ0aM2Ug73quBgyDWSkwOZuqgJYcxN7YEIDKPbt/exec';
 const UKEY = 'vtp3d-user', HKEY = 'vtp3d-history-v1';
 const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch(e){ return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} };
