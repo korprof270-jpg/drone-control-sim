@@ -516,11 +516,11 @@ const TEST_LEVELS = [ // [도착 간격(초), 공중 동시 최대, 배터리 �
   [7.5, 5, 41, 61, 22], [6.8, 5, 39, 58, 19], [6, 6, 36, 55, 17], [4.8, 7, 30, 47, 14], [4.1, 8, 25, 40, 12] ];
 const TEST_EVENTS = [70, 140, 200, 250, 295, 335, 370, 400, 428, 452, 474, 494, 512, 528, 543, 557, 570, 582, 593];
 const TEST_M = { id:16, tier:4, test:true, title:'테스트 단계', skill:'종합 평가 · 10분', min:10, cam:'wide', assist:false,
-  fatos:['F1','F2'], cap:'ABCDE'.split(''), stands:'ABCDE'.split(''), goals:{}, limit:5,
+  fatos:['F1','F2'], cap:'ABCDE'.split(''), stands:'ABCDE'.split(''), goals:{}, limit:9,
   init:[{s:'A',turn:10},{s:'B',turn:20},{s:'C',turn:30}], script:[{t:3,o:'김포'},{t:7,o:'잠실'}],
   spawn:{ every:13, max:3, bat:[55,78] }, transit:true, events:[],
   story:'FATO 2개 · 스탠드 5개 버티포트를 10분 동안 운영합니다. 1분마다 난이도가 오르고, 9분 무렵이 가장 어렵습니다.',
-  guide:['10분을 버티면 통과입니다. 위반 6회 이상 또는 강제 착륙 1회면 그 시점에 종료됩니다.', '1분마다 난이도가 오릅니다: 드론이 더 자주, 배터리가 더 적은 채로 들어오고 돌발 상황도 잦아집니다.', '배터리가 낮은 드론은 늦기 전에 내리거나 전환하세요. 공중 드론이 쌓이면 강제 착륙으로 끝납니다.', '공중 우선 · 배터리 낮은 순 · 스탠드 먼저 확보 · 위험 상황 중 이착륙 보류 · 비상기 최우선.'],
+  guide:['10분을 버티면 통과입니다. 위반 10회 또는 강제 착륙 1회면 그 시점에 종료됩니다.', '1분마다 난이도가 오릅니다: 드론이 더 자주, 배터리가 더 적은 채로 들어오고 돌발 상황도 잦아집니다.', '배터리가 낮은 드론은 늦기 전에 내리거나 전환하세요. 공중 드론이 쌓이면 강제 착륙으로 끝납니다.', '공중 우선 · 배터리 낮은 순 · 스탠드 먼저 확보 · 위험 상황 중 이착륙 보류 · 비상기 최우선.'],
   tip:'버틴 시간과 점수가 기록됩니다.' };
 const testLevel = t => Math.min(10, Math.floor(t / 60) + 1);
 function startTest(){ startTutorial(JSON.parse(JSON.stringify(TEST_M))); }
@@ -1718,7 +1718,7 @@ function update(dt){
 
   // end checks
   if (G.tutorial){ tutCheck(); return; }
-  if (G.stats.forced > 0 || G.stats.viol > G.m.limit){ endMission(false, G.stats.forced>0 ? '강제 착륙이 발생했습니다.' : `위반이 ${G.m.limit}회를 넘었습니다.`); return; }
+  if (G.stats.forced > 0 || G.stats.viol > G.m.limit){ endMission(false, G.stats.forced>0 ? '강제 착륙이 발생했습니다.' : `위반이 ${G.m.limit+1}회에 도달했습니다.`); return; }
   if (!G.m.test && goalsMet()){ if (G.goalsMetAt==null){ G.goalsMetAt = G.t; SFX.play('ok'); flashToast('목표 달성', '잠시 후 미션이 끝납니다', false); log('미션 목표 달성', 'good'); } else if (G.t - G.goalsMetAt > 2.5){ endMission(true); return; } }
   if (G.t >= G.len){ if (G.m.test) endMission(true, ''); else endMission(goalsMet(), goalsMet() ? '' : '시간 안에 목표를 채우지 못했습니다.'); }
 }
@@ -1900,7 +1900,7 @@ $('#queue').addEventListener('pointerdown', e => {
 function renderBoard(){
   const m = G.m, s = G.stats;
   $('#g-levelbox').hidden = !m.test; if (m.test) $('#g-level').textContent = 'Lv.' + (G.tutorial ? 1 : testLevel(G.t));
-  if (m.test && !G.tutorial){ const L = TEST_LEVELS[testLevel(G.t)-1]; $('#goals').innerHTML = `<div class="g"><span>버틴 시간</span><span class="mono">${fmt(G.t)} / 10:00</span><div class="bar"><i style="width:${Math.min(100, G.t/6)}%"></i></div></div><div class="g"><span>난이도</span><span class="mono">Lv.${testLevel(G.t)} · 도착 ${L[0]}초</span></div><div class="g"><span>착륙 · 출발</span><span class="mono">${G.stats.land} · ${G.stats.dep}</span></div><div class="g"><span>위반 (6회면 종료)</span><span class="mono" style="color:${G.stats.viol?'var(--red)':'inherit'}">${G.stats.viol} / ${m.limit}</span></div>`; }
+  if (m.test && !G.tutorial){ const L = TEST_LEVELS[testLevel(G.t)-1]; $('#goals').innerHTML = `<div class="g"><span>버틴 시간</span><span class="mono">${fmt(G.t)} / 10:00</span><div class="bar"><i style="width:${Math.min(100, G.t/6)}%"></i></div></div><div class="g"><span>난이도</span><span class="mono">Lv.${testLevel(G.t)} · 도착 ${L[0]}초</span></div><div class="g"><span>착륙 · 출발</span><span class="mono">${G.stats.land} · ${G.stats.dep}</span></div><div class="g"><span>위반 (10회면 종료)</span><span class="mono" style="color:${G.stats.viol?'var(--red)':'inherit'}">${G.stats.viol} / ${m.limit+1}</span></div>`; }
   else if (G.tutorial) $('#goals').innerHTML = `<p class="noone">연습 중입니다. 미션 시작 후 목표(${goalText(m)})를 집계합니다.</p>`; else $('#goals').innerHTML = Object.entries(m.goals).map(([k,v]) => { const cur = k==='ev' ? s.evOk : s[k]; const done = cur >= v; return `<div class="g ${done?'done':''}"><span>${GOAL_TXT[k]}</span><span class="mono">${Math.min(cur,v)} / ${v}</span><div class="bar"><i style="width:${Math.min(100, cur/v*100)}%"></i></div></div>`; }).join('')
     + `<div class="g"><span>위반 허용</span><span class="mono" style="color:${s.viol?'var(--red)':'inherit'}">${s.viol} / ${m.limit}</span></div>`;
   const f = G.flags;
@@ -1916,7 +1916,7 @@ function renderBoard(){
     return `<div class="stand ${off?'off':fire?'fire':a?'busy':''}"><b>${st}</b>${txt}</div>`; }).join('');
   // top
   const left = G.len - G.t; $('#g-clock').textContent = G.tutorial ? '연습' : fmt(left); $('#g-clock').classList.toggle('low', left <= 20);
-  $('#g-score').textContent = Math.round(G.score); $('#g-viol').textContent = `${s.viol}/${m.limit}`; $('#g-viol').classList.toggle('low', s.viol > 0);
+  $('#g-score').textContent = Math.round(G.score); $('#g-viol').textContent = `${s.viol}/${m.test ? m.limit+1 : m.limit}`; $('#g-viol').classList.toggle('low', s.viol > 0);
   const fl = []; if (f.closed>0) fl.push(['FATO 폐쇄','']); if (f.inspect>0) fl.push(['FATO 점검','warn']); if (f.fod) fl.push(['이물질','warn']);
   if (f.gust>0) fl.push(['돌풍 28kt','']); if (f.drone>0) fl.push(['미확인 드론','']); if (f.sys>0) fl.push(['시스템 장애','warn']);
   if (G.ac.some(a=>a.emg)) fl.push(['비상기','']); if (G.ac.some(a=>a.nordo)) fl.push(['두절 기체','warn']); if (G.sectorBusy) fl.push(['접근 구역 통과 교통','']); else if (G.sectorWarn) fl.push(['통과 교통 접근','warn']);
@@ -2150,7 +2150,7 @@ const TUT = {
   16: [
     { cam:'wide', tgt:{ pos:[0, ROOF, 0] }, say:'<b>테스트 단계</b>입니다. <b>FATO 2개 · 스탠드 5개</b> 버티포트를 <b>10분</b> 동안 운영합니다.', wait:'next' },
     { tgt:{ ui:'#g-levelbox' }, say:'1분마다 <b>난이도가 한 단계씩</b> 오릅니다(Lv.1~10). 드론이 더 자주, 배터리가 더 적은 상태로 들어오고 돌발 상황도 잦아집니다.', wait:'next' },
-    { tgt:{ ui:'.board' }, say:'위반 <b>6회</b> 또는 <b>강제 착륙 1회</b>면 그 시점에 끝납니다. <b>10분을 버티면 통과</b>입니다. 9분 무렵이 가장 어렵습니다.', wait:'next' }
+    { tgt:{ ui:'.board' }, say:'위반 <b>10회</b> 또는 <b>강제 착륙 1회</b>면 그 시점에 끝납니다. <b>10분을 버티면 통과</b>입니다. 9분 무렵이 가장 어렵습니다.', wait:'next' }
   ],
   1: [
     { cam:'near', tgt:{ pos:[0, ROOF, 0] }, say:'여기가 우리가 관제하는 <b>도심 버티포트</b>입니다. 옥상의 <b>FATO</b>(착륙구역)는 한 번에 한 대만 쓸 수 있습니다.', wait:'next' },
