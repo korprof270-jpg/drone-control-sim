@@ -1503,6 +1503,7 @@ function addScore(n){ G.score += n; }
 function violation(key, a, pts){
   SFX.play('viol');
   if (G.tutorial){ flashToast('주의', LESSON[key][0], true); return; }
+  if (G.m.test && G.stats.viol > G.m.limit) return;
   const [title, lesson] = LESSON[key];
   G.stats.viol++; addScore(-pts); G.vlog = G.vlog || {}; G.vlog[title] = (G.vlog[title] || 0) + 1;
   G.incidents.push({ t:fmt(G.len - G.t), title:(a ? a.cs+' · ' : '') + title, lesson, pts:-pts });
