@@ -75,7 +75,7 @@ function doPost(e) {
     cell.setNumberFormat(&#x27;@&#x27;);
     cell.setValues([[
       now_(), name, d.ok ? &#x27;통과&#x27; : &#x27;미통과&#x27;, mmss_(num_(d.secs, 600)),
-      String(num_(d.viol, 99)), safe_(d.vlist, 200) || &#x27;-&#x27;, safe_(d.ev, 10), safe_(d.reason, 60)
+      String(num_(d.viol, 20)), safe_(d.vlist, 200) || &#x27;-&#x27;, safe_(d.ev, 10), safe_(d.reason, 60)
     ]]);
     return json_({ ok: true });
   } finally { lock.releaseLock(); }

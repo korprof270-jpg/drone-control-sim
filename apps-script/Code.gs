@@ -39,7 +39,7 @@ function doPost(e) {
     cell.setNumberFormat('@');
     cell.setValues([[
       now_(), name, d.ok ? '통과' : '미통과', mmss_(num_(d.secs, 600)),
-      String(num_(d.viol, 99)), safe_(d.vlist, 200) || '-', safe_(d.ev, 10), safe_(d.reason, 60)
+      String(num_(d.viol, 20)), safe_(d.vlist, 200) || '-', safe_(d.ev, 10), safe_(d.reason, 60)
     ]]);
     return json_({ ok: true });
   } finally { lock.releaseLock(); }
